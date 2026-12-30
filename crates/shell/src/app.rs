@@ -562,6 +562,7 @@ impl App {
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
+                self.remind_plans();
                 self.power();
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
@@ -699,11 +700,11 @@ impl App {
                 // StelLight에 부담을 주지 않게 10분 안에는 다시 묻지 않음
                 let fresh = self.st.schedule_at.is_some_and(|t| t.elapsed() < Duration::from_secs(600));
                 if self.st.cfg.stella.schedule {
-                    if !fresh {
-                        self.st.schedule_at = Some(Instant::now());
-                        jobs::plans(&self.link, self.st.cfg.stella.members());
+                    if !fresh && !self.st.plans_asking {
+                        self.ask_plans();
+                    } else {
+                        self.later(Tick::Plans, 30 * 60_000);
                     }
-                    self.later(Tick::Plans, 30 * 60_000);
                 }
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
@@ -1229,13 +1230,31 @@ impl App {
                 self.went_live(news);
                 self.keep_music_panel();
             }
-            Msg::Plans(v, events) => {
-                st.stella_events = events;
-                st.merge_events();
-                self.dirty |= topic::AGENDA;
-                if v != st.schedule {
-                    st.schedule = v;
-                    self.dirty |= topic::STELLA | topic::PILL;
+            Msg::Plans(seq, result) => {
+                // 설정이 바뀌기 전에 보낸 요청의 응답은 버림
+                if seq != st.plans_seq {
+                    return;
+                }
+                st.plans_asking = false;
+                match result {
+                    Some((v, events)) => {
+                        st.plans_failed = false;
+                        st.plans_checked = Some(util::local_now());
+                        st.stella_events = events;
+                        st.merge_events();
+                        if v != st.schedule {
+                            st.schedule = v;
+                            self.dirty |= topic::STELLA | topic::PILL;
+                        }
+                        self.dirty |= topic::AGENDA | topic::SEARCH | topic::VIEW;
+                        self.refresh_search();
+                        self.remind_plans();
+                    }
+                    // 기존 일정은 그대로 두고 실패만 알림
+                    None => {
+                        st.plans_failed = true;
+                        self.dirty |= topic::AGENDA | topic::STELLA | topic::VIEW;
+                    }
                 }
             }
             Msg::Release(a) => self.newest(a),
@@ -1499,6 +1518,20 @@ impl App {
             self.apps_at = Some(Instant::now());
             jobs::apps(&self.link);
         }
+    }
+    /// StelLight 일정을 묻는다. 지금부터 30분 뒤에 자동으로 다시 묻고, 요청 중에는 겹쳐 묻지 않음
+    pub fn ask_plans(&mut self) {
+        if !self.st.cfg.stella.schedule || self.st.plans_asking {
+            return;
+        }
+        self.st.plans_seq += 1;
+        self.st.plans_asking = true;
+        self.st.plans_failed = false;
+        self.st.schedule_at = Some(Instant::now());
+        let seq = self.st.plans_seq;
+        jobs::plans(&self.link, self.st.cfg.stella.members(), seq);
+        self.later(Tick::Plans, 30 * 60_000);
+        self.dirty |= topic::AGENDA | topic::STELLA | topic::PILL | topic::VIEW;
     }
     /// Look at the apps again in `ms`, and twice more: Windows takes some seconds to put a new shortcut into its own
     /// list, or to drop one, and does not say when it has.
@@ -2076,6 +2109,24 @@ impl App {
             t.to = To::Live(m.id);
         }
     }
+    /// 즐겨찾기 멤버의 시간 있는 StelLight 일정이 곧 시작하면 알림. 같은 일정은 한 번만
+    fn remind_plans(&mut self) {
+        let minutes_before = self.st.cfg.alerts.broadcast_minutes;
+        // 방해 금지·집중 중이거나 알약에 알림을 띄우지 않으면 조용히 넘김
+        if minutes_before == 0 || !self.st.cfg.alerts.in_pill || self.quiet() {
+            return;
+        }
+        let Some((key, id, title, start, day)) = self.st.due_reminder(minutes_before) else { return };
+        let left = start - self.st.now;
+        self.st.reminded.insert(key);
+        let mins_left = ((left + 59) / 60).max(1);
+        let clock = self.st.clock(smooth_core::date::minutes(start));
+        let body = format!("{} · {}", clock, tr("in {} min").replace("{}", &mins_left.to_string()));
+        self.say(&title, &body);
+        if let Some(t) = &mut self.st.toast {
+            t.to = To::Schedule(id, day);
+        }
+    }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
         let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
@@ -2368,10 +2419,21 @@ impl App {
         if was.stella.schedule != now.stella.schedule || was.stella.members != now.stella.members {
             self.st.schedule.clear();
             self.st.stella_events.clear();
-            self.st.merge_events();
-            self.dirty |= topic::AGENDA;
             self.st.schedule_at = None;
-            self.later(Tick::Plans, 0);
+            // 묻고 있던 요청이 있으면 그 응답은 버림
+            self.st.plans_seq += 1;
+            self.st.plans_asking = false;
+            self.st.plans_failed = false;
+            self.st.plans_checked = None;
+            self.st.reminded.clear();
+            self.st.merge_events();
+            self.dirty |= topic::AGENDA | topic::SEARCH | topic::VIEW;
+            self.refresh_search();
+            if now.stella.schedule {
+                self.later(Tick::Plans, 0);
+            } else {
+                self.cancel(Tick::Plans);
+            }
         }
         if was.stella != now.stella {
             self.dirty |= topic::STELLA | topic::PILL | topic::ICONS;
@@ -2389,6 +2451,7 @@ impl App {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;
+        self.remind_plans();
     }
 
     pub fn save(&mut self) {

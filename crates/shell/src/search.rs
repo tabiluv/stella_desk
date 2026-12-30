@@ -1,7 +1,8 @@
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
-use smooth_core::i18n::tr;
+use smooth_core::date::{minutes, Date};
+use smooth_core::i18n::{long_date, tr};
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
 
@@ -102,6 +103,51 @@ pub fn suggested(h: &Hit) -> bool {
     h.kind == tr("Suggestion")
 }
 
+/// 일정 제목 앞의 멤버 이름을 떼어 냄
+fn plan_title<'a>(m: &smooth_core::stella::Member, title: &'a str) -> &'a str {
+    [m.name.as_str(), m.en.as_str(), m.ja.as_str()].into_iter().filter(|n| !n.trim().is_empty()).find_map(|n| title.strip_prefix(n)).map_or(title, |t| t.trim_start_matches([':', '：', ' '])).trim()
+}
+
+/// 멤버 이름으로 찾는 StelLight 일정. 다가오는 일정이 먼저, 지난 일정은 최근 순으로 뒤에, 최대 5개
+fn plan_hits(st: &State, q: &str) -> Vec<Hit> {
+    if !st.cfg.stella.schedule || st.stella_events.is_empty() {
+        return vec![];
+    }
+    let lang = smooth_core::i18n::language_code();
+    let members = st.cfg.stella.members();
+    let mut upcoming: Vec<(i64, Hit)> = vec![];
+    let mut past: Vec<(i64, Hit)> = vec![];
+    for (id, e) in &st.stella_events {
+        let Some(m) = members.iter().find(|m| m.id == *id) else { continue };
+        // 검색어는 멤버 이름에만 맞춤: 일정 제목이나 장소는 보지 않음
+        let Some(score) = [m.name.as_str(), m.en.as_str(), m.ja.as_str()].into_iter().filter(|n| !n.trim().is_empty()).filter_map(|n| search::score(q, n)).max() else {
+            continue;
+        };
+        let day = Date::of(e.start);
+        let when = if e.all_day { tr("All day").to_string() } else { format!("{} {}", long_date(day), st.clock(minutes(e.start))) };
+        let sub = format!("{} · {}", m.shown(lang), when);
+        let h = hit(plan_title(m, &e.title), &sub, IconRef::Member(m.id.clone()), tr("Schedule"), Act::OpenDay(day), score);
+        if e.end.max(e.start + 1) > st.now {
+            upcoming.push((e.start, h));
+        } else {
+            past.push((e.start, h));
+        }
+    }
+    upcoming.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.title.cmp(&b.1.title)));
+    past.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
+    // 결과 정렬은 점수 다음에 제목 길이를 보므로, 앞선 일정이 늘 앞서도록 점수를 조금씩 낮춤
+    upcoming
+        .into_iter()
+        .chain(past)
+        .take(5)
+        .enumerate()
+        .map(|(i, (_, mut h))| {
+            h.score -= i as i32;
+            h
+        })
+        .collect()
+}
+
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
@@ -127,6 +173,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
+    // StelLight 멤버 일정: 검색어가 멤버 이름에 맞을 때만
+    v.extend(plan_hits(st, q));
     let commands: [(&'static str, char, Act); 13] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
@@ -266,5 +314,34 @@ mod tests {
         let after = refresh(&st, "notep", &prev);
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));
         assert!(after.iter().any(|h| matches!(&h.icon, IconRef::File(p) if p == r"C:\notes.txt")));
+    }
+    /// StelLight 멤버 일정은 멤버 이름으로만 찾고, 다가오는 일정 먼저·지난 일정은 최근 순으로 최대 5개
+    #[test]
+    fn stella_plans_are_found_by_member_name_only() {
+        use smooth_core::ics::Event;
+        let mut st = state();
+        let date = Date::new(2026, 5, 14);
+        st.now = date.at(12 * 60);
+        let m = st.cfg.stella.members().into_iter().find(|m| m.id == "yuni").unwrap();
+        let ev = |title: &str, off: i64| {
+            let start = date.add(off).at(19 * 60);
+            ("yuni".to_string(), Event { title: format!("{}: {}", m.name, title), place: "게임".into(), start, end: start + 3600, all_day: false })
+        };
+        // 제목 길이가 달라도 일정 순서가 유지돼야 함
+        st.stella_events = vec![ev("Long past", -1), ev("P3", -3), ev("P5", -5), ev("P6", -6), ev("U1", 1), ev("Much longer upcoming", 2)];
+        let hits = results(&st, "유니");
+        let plans: Vec<_> = hits.iter().filter(|h| matches!(&h.icon, IconRef::Member(id) if id == "yuni")).collect();
+        assert_eq!(plans.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["U1", "Much longer upcoming", "Long past", "P3", "P5"]);
+        assert!(plans.iter().all(|h| h.kind == tr("Schedule")));
+        for (h, off) in plans.iter().zip([1, 2, -1, -3, -5]) {
+            assert!(matches!(&h.act, Act::OpenDay(day) if *day == date.add(off)));
+        }
+        // 일정 제목만 맞는 검색어는 멤버 일정을 찾지 않음
+        assert!(!results(&st, "P3").iter().any(|h| matches!(h.icon, IconRef::Member(_))));
+        // 영어 이름으로도 찾음
+        assert!(results(&st, "Ayatsuno").iter().any(|h| matches!(&h.icon, IconRef::Member(id) if id == "yuni")));
+        // 일정 기능이 꺼져 있으면 찾지 않음
+        st.cfg.stella.schedule = false;
+        assert!(!results(&st, "유니").iter().any(|h| matches!(h.icon, IconRef::Member(_))));
     }
 }

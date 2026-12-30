@@ -395,10 +395,20 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
 }
 
+/// 멤버 목록 아래 안내 줄 높이: 일정 출처, 방송 리마인더 안내
+fn lives_foot(st: &State) -> f32 {
+    if !st.cfg.stella.schedule {
+        0.0
+    } else if st.cfg.alerts.broadcast_minutes > 0 {
+        44.0
+    } else {
+        26.0
+    }
+}
 /// 멤버 목록의 크기, 화면보다 길면 스크롤
 pub fn lives_size(st: &State, ctx: Ctx) -> (f32, f32) {
     let rows = st.cfg.stella.members().len() as f32 * MEMBER - 6.0;
-    (420.0, (PAD * 2.0 + 34.0 + rows + if st.cfg.stella.schedule { 26.0 } else { 0.0 }).min(ctx.h - 140.0))
+    (420.0, (PAD * 2.0 + 34.0 + rows + lives_foot(st)).min(ctx.h - 140.0))
 }
 /// 멤버 목록의 틀: 제목, 방송 수, 일정 출처
 pub fn lives(ui: &mut Ui) {
@@ -411,8 +421,11 @@ pub fn lives(ui: &mut Ui) {
     };
     title(ui, &mut a, tr("STELLIVE"), &now);
     if st.cfg.stella.schedule {
-        let foot = a.cut_bottom(26.0);
-        ui.text(tr("Schedule from StelLight"), rect(foot.x + 4.0, foot.y + 8.0, foot.w - 8.0, 18.0), 11.5, 400, ui.c.faint);
+        let foot = a.cut_bottom(lives_foot(st));
+        ui.text(tr("Schedule from StelLight"), rect(foot.x + 4.0, foot.y + 6.0, foot.w - 8.0, 18.0), 11.5, 400, ui.c.faint);
+        if st.cfg.alerts.broadcast_minutes > 0 {
+            ui.text(tr("Starred members get broadcast reminders"), rect(foot.x + 4.0, foot.y + 23.0, foot.w - 8.0, 18.0), 11.5, 400, ui.c.faint);
+        }
     }
     ui.out.body = Some((a, st.cfg.stella.members().len() as f32 * MEMBER - 6.0));
 }

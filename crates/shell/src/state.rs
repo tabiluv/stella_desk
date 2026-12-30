@@ -198,7 +198,11 @@ pub enum Act {
     NotesClear,
     CopyCode,
     Day(Date),
+    /// 시작 메뉴를 닫고 홈 패널에서 그날을 엶
+    OpenDay(Date),
     Month,
+    /// StelLight 일정을 지금 다시 받음
+    RefreshPlans,
     EventDelete(usize),
     Field(Field),
     Submit(Field),
@@ -243,6 +247,8 @@ pub enum IconRef {
     Glyph(char),
     App(String),
     File(String),
+    /// 스텔라이브 멤버의 얼굴
+    Member(String),
 }
 
 #[derive(Clone)]
@@ -287,6 +293,8 @@ pub enum To {
     Update,
     /// 해당 멤버의 방송
     Live(String),
+    /// 멤버의 방송 일정 알림: 멤버 id와 그날
+    Schedule(String, Date),
 }
 
 /// What is known about new versions.
@@ -435,6 +443,16 @@ pub struct State {
     pub schedule: BTreeMap<String, smooth_core::stella::Plan>,
     /// 일정을 마지막으로 물은 때
     pub schedule_at: Option<Instant>,
+    /// StelLight 일정 요청 번호: 늦게 온 응답을 거르기 위함
+    pub plans_seq: u64,
+    /// StelLight 일정을 묻는 중
+    pub plans_asking: bool,
+    /// 마지막으로 StelLight 일정을 받은 때 (local)
+    pub plans_checked: Option<i64>,
+    /// 마지막 StelLight 일정 요청이 실패함
+    pub plans_failed: bool,
+    /// 이미 알린 방송 일정: 멤버 id, 시작 시각, 제목
+    pub reminded: HashSet<String>,
     /// 시작 버튼 로고의 색
     pub logo_tint: Option<Color>,
     pub update: Update,
@@ -538,6 +556,11 @@ impl State {
             fonts: vec![],
             schedule: Default::default(),
             schedule_at: None,
+            plans_seq: 0,
+            plans_asking: false,
+            plans_checked: None,
+            plans_failed: false,
+            reminded: Default::default(),
             stella_events: vec![],
             jump: (String::new(), vec![]),
             system_events: vec![],
@@ -755,6 +778,33 @@ impl State {
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
+    /// 곧 시작하는 즐겨찾기 멤버의 시간 있는 StelLight 일정 하나.
+    /// (알림 열쇠, 멤버 id, 제목, 시작 시각, 날짜) 이미 알린 일정은 건너뜀
+    pub fn due_reminder(&self, minutes: u32) -> Option<(String, String, String, i64, Date)> {
+        if minutes == 0 || !self.cfg.stella.schedule {
+            return None;
+        }
+        let limit = i64::from(minutes) * 60;
+        let fav = self.cfg.stella.favourites();
+        let mut due: Option<(i64, String, String, String, i64, Date)> = None;
+        for (id, e) in &self.stella_events {
+            if e.all_day || !fav.contains(id) {
+                continue;
+            }
+            let left = e.start - self.now;
+            if left <= 0 || left > limit {
+                continue;
+            }
+            let key = format!("{}:{}:{}", id, e.start, e.title);
+            if self.reminded.contains(&key) {
+                continue;
+            }
+            if due.as_ref().is_none_or(|d| left < d.0) {
+                due = Some((left, key, id.clone(), e.title.clone(), e.start, Date::of(e.start)));
+            }
+        }
+        due.map(|(_, key, id, title, start, day)| (key, id, title, start, day))
+    }
 }
 
 #[cfg(test)]
@@ -854,5 +904,35 @@ mod tests {
         st.now = d.at(23 * 60 + 30);
         st.own = vec![own("Birthday", d.add(1).at(0))];
         assert_eq!(st.next_event(), None);
+    }
+    /// 방송 리마인더는 즐겨찾기 멤버의 시간 있는 StelLight 일정만, 한 번씩
+    #[test]
+    fn reminders_only_for_favourite_members_timed_plans() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let d = Date::new(2026, 12, 24);
+        st.now = d.at(12 * 60);
+        let e = |title: &str, start: i64, all_day: bool| Event { title: title.into(), place: String::new(), start, end: start + 3600, all_day };
+        st.cfg.stella.favour("yuni");
+        st.cfg.stella.favour("hina");
+        st.stella_events = vec![
+            ("yuni".into(), e("아야츠노 유니: 게임 방송", d.at(12 * 60 + 5), false)),
+            ("yuni".into(), e("아야츠노 유니: 지난 방송", d.at(11 * 60 + 59), false)),
+            ("yuni".into(), e("아야츠노 유니: 먼 방송", d.at(12 * 60 + 30), false)),
+            ("hina".into(), e("시라유키 히나: 종일", d.at(12 * 60 + 2), true)),
+            ("hina".into(), e("시라유키 히나: 노래", d.at(12 * 60 + 3), false)),
+            ("tabi".into(), e("아라하시 타비: 게임", d.at(12 * 60 + 1), false)),
+        ];
+        // 가장 임박한 즐겨찾기 멤버의 시간 있는 일정부터
+        let (key, id, title, start, day) = st.due_reminder(10).unwrap();
+        assert_eq!((id.as_str(), title.as_str(), start, day), ("hina", "시라유키 히나: 노래", d.at(12 * 60 + 3), d));
+        st.reminded.insert(key);
+        let (key, id, ..) = st.due_reminder(10).unwrap();
+        assert_eq!(id, "yuni");
+        st.reminded.insert(key);
+        // 같은 일정은 다시 알리지 않음
+        assert!(st.due_reminder(10).is_none());
+        assert!(st.due_reminder(0).is_none());
+        st.cfg.stella.schedule = false;
+        assert!(st.due_reminder(10).is_none());
     }
 }

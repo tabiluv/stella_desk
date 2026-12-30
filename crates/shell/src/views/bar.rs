@@ -121,6 +121,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                         To::Thread(id) => Act::Agent(id.clone()),
                         To::Update => Act::Open(What::Update),
                         To::Live(id) => member(st, id).map_or(Act::None, |m| Act::Url(m.page(true))),
+                        To::Schedule(_, day) => Act::OpenDay(*day),
                     },
                 )
             }
@@ -687,16 +688,21 @@ fn pill(f: &mut Flow, st: &State, shows: Pill) {
         }
         Pill::Toast => {
             let Some(Toast { note: n, to, .. }) = &st.toast else { return };
+            // 멤버 얼굴: 방송 시작 알림은 방송 표시 점을 함께, 방송 일정 알림은 얼굴만
             let who = match to {
-                To::Live(id) => member(st, id),
+                To::Live(id) => member(st, id).map(|m| (m, true)),
+                To::Schedule(id, _) => member(st, id).map(|m| (m, false)),
                 _ => None,
             };
             f.gap(16.0);
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if who.is_some() => {
                     let r = r.center(34.0, 34.0);
-                    face(ui, who.as_ref().unwrap(), r);
-                    live_dot(ui, r);
+                    let (m, on) = who.as_ref().unwrap();
+                    face(ui, m, r);
+                    if *on {
+                        live_dot(ui, r);
+                    }
                 }
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
                 Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),

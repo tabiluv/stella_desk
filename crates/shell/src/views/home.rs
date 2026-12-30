@@ -17,9 +17,9 @@ const GAP: f32 = 16.0;
 const WIDE: f32 = PAD * 2.0 + COL * 2.0 + GAP;
 /// 두 단일 때 왼쪽 목록의 최소 높이
 const TALL: f32 = 320.0;
-/// 일정 줄 수의 한도: 한 단, 두 단
+/// 달력 아래에 늘 보여 주는 일정 줄 수: 한 단, 두 단. 넘치면 휠로 내려 봄
 const FEW: usize = 4;
-const MANY: usize = 10;
+const MANY: usize = 5;
 fn two(st: &State, ctx: Ctx) -> bool {
     st.cfg.home.calendar && tab(st).is_some() && ctx.w >= WIDE + 48.0
 }
@@ -34,28 +34,24 @@ fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
-fn weeks(st: &State, month: bool) -> usize {
-    if !month {
-        return 1;
+/// 한 달은 4·5·6주 어느 달이든 늘 6주로 그리고 크기도 그에 맞춤
+const MONTH_WEEKS: usize = 6;
+fn weeks(_st: &State, month: bool) -> usize {
+    if month {
+        MONTH_WEEKS
+    } else {
+        1
     }
-    let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
-    let start = first.week_start(st.cfg.general.week_starts_monday);
-    ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
 /// 달력 한 주의 높이
 const WEEK: f32 = 42.0;
-/// 달력 아래 일정 줄 수: 없어도 안내 한 줄
-fn agenda_rows(st: &State, most: usize) -> usize {
-    st.agenda(st.day).len().clamp(1, most)
-}
 /// 그날 일정 한 줄의 높이
 const SLOT: f32 = 48.0;
 fn calendar_height(weeks: usize, rows: usize) -> f32 {
     34.0 + 22.0 + weeks as f32 * WEEK + 8.0 + rows as f32 * SLOT + 8.0 + 40.0
 }
 /// 주어진 높이에 들어가는 달력: 한 달 전체인지와 일정 줄 수. 모자라면 일정 줄부터 줄이고, 그래도 모자라면 한 주만
-fn fit(st: &State, room: f32, most: usize) -> (bool, usize) {
-    let rows = agenda_rows(st, most);
+fn fit(st: &State, room: f32, rows: usize) -> (bool, usize) {
     if st.month {
         let w = weeks(st, true);
         if let Some(n) = (1..=rows).rev().find(|n| calendar_height(w, *n) <= room + 0.5) {
@@ -82,7 +78,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let most = ctx.h - 24.0;
         let top = PAD + 50.0 + 12.0;
         let left = y + 36.0 + 10.0 + TALL;
-        let right = top + calendar_height(weeks(st, st.month), agenda_rows(st, MANY));
+        let right = top + calendar_height(weeks(st, st.month), MANY);
         return (WIDE, (left.max(right) + PAD - 4.0).min(most));
     }
     if tab(st).is_some() {
@@ -511,6 +507,21 @@ fn calendar(ui: &mut Ui, mut a: Rect, most: usize) {
     ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
     ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
     ui.text(&title, t, 14.0, 600, c.text);
+    // 월 제목 옆: StelLight 일정을 지금 다시 받음
+    if st.cfg.stella.schedule {
+        head.cut_left(2.0);
+        let r = head.cut_left(26.0).center(26.0, 26.0);
+        let col = if st.plans_asking {
+            c.accent
+        } else if st.plans_failed {
+            c.bad
+        } else {
+            c.dim
+        };
+        ui.p.icon(g::REFRESH, r, 14.0, col);
+        let label = if st.plans_asking { tr("Refreshing…") } else { tr("Refresh") };
+        ui.spot(r, label, 13.0, Act::RefreshPlans);
+    }
 
     let first = if whole { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
@@ -544,12 +555,12 @@ fn calendar(ui: &mut Ui, mut a: Rect, most: usize) {
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);
+    // 다 들어가지 않으면 휠로 내려 봄. 일정 수와 상관없이 늘 같은 높이를 둠
+    let view = a.cut_top(slots as f32 * SLOT);
     if list.is_empty() {
-        ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
+        ui.text(tr("Nothing planned"), rect(view.x + 4.0, view.y, view.w - 8.0, 40.0), 13.0, 400, c.dim);
     }
-    // 다 들어가지 않으면 휠로 내려 봄
     let members = st.cfg.stella.members();
-    let view = a.cut_top(if list.is_empty() { 0.0 } else { slots as f32 * SLOT });
     let limit = (list.len() as f32 * SLOT - view.h).max(0.0);
     let scroll = st.agenda_scroll.clamp(0.0, limit);
     ui.p.clip(view);
@@ -577,6 +588,7 @@ fn calendar(ui: &mut Ui, mut a: Rect, most: usize) {
             // 제목이 이름으로 시작하면 이름은 한 번만
             let what = [m.name.as_str(), name.as_str()].iter().find_map(|n| title.strip_prefix(n)).map_or(title.as_str(), |t| t.trim_start_matches([':', ' ', '：']));
             let col = if past { c.dim } else { c.text };
+            r.cut_right(12.0);
             ui.right(&when, r.cut_right(64.0), 12.0, 600, c.dim);
             ui.text(&name, rect(r.x, r.y + 5.0, r.w, 18.0), 13.0, 600, col);
             ui.text(what, rect(r.x, r.y + 23.0, r.w, 16.0), 12.0, 400, c.dim);
@@ -606,4 +618,59 @@ fn calendar(ui: &mut Ui, mut a: Rect, most: usize) {
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_core::config::Config;
+    use smooth_core::date::Date;
+    use smooth_core::ics::Event;
+    use smooth_platform::util::SystemLook;
+
+    fn events(day: Date, n: usize) -> Vec<Event> {
+        (0..n).map(|i| Event { title: format!("Schedule {i}"), place: String::new(), start: day.at(600 + i as i64 * 30), end: day.at(630 + i as i64 * 30), all_day: false }).collect()
+    }
+
+    /// 날을 골라도 일정 수에 따라 달력 패널의 크기가 바뀌지 않는다. 넘치는 일정은 스크롤로 봄
+    #[test]
+    fn the_calendar_keeps_its_size_as_days_change() {
+        let look = SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Config::default(), look);
+        let day = Date::new(2026, 5, 14);
+        (st.day, st.tab) = (day, Tab::Todo);
+        for ctx in [Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 }, Ctx { apps: 10, monitor: 1, w: 700.0, h: 1080.0 }] {
+            st.events = events(day, 0);
+            let none = size(&st, ctx);
+            st.events = events(day, 2);
+            let few = size(&st, ctx);
+            st.events = events(day, 20);
+            let many = size(&st, ctx);
+            assert_eq!((few, many), (none, none));
+        }
+    }
+    /// 4·5·6주짜리 달을 오가도 월간 달력의 크기가 같다
+    #[test]
+    fn every_month_keeps_the_same_calendar_size() {
+        let look = SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut cfg = Config::default();
+        // 월요일 시작이면 2027년 2월은 4주, 2026년 5월은 5주, 2026년 3월은 6주
+        cfg.general.week_starts_monday = true;
+        let mut st = State::new(cfg, look);
+        st.month = true;
+        assert_eq!(weeks(&st, true), MONTH_WEEKS);
+        // 2027년 2월은 4주, 2026년 5월은 5주, 2026년 3월은 6주
+        let months = [Date::new(2027, 2, 10), Date::new(2026, 5, 10), Date::new(2026, 3, 10)];
+        for ctx in [Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 }, Ctx { apps: 10, monitor: 1, w: 700.0, h: 1080.0 }] {
+            let sizes: Vec<_> = months
+                .iter()
+                .map(|d| {
+                    st.day = *d;
+                    size(&st, ctx)
+                })
+                .collect();
+            assert_eq!(sizes[0], sizes[1]);
+            assert_eq!(sizes[1], sizes[2]);
+        }
+    }
 }

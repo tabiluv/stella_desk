@@ -379,6 +379,11 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
             l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
+            l.pick(
+                tr("Broadcast reminder"),
+                tr("Starred members get a reminder before their broadcast"),
+                picks!(cfg.alerts.broadcast_minutes, alerts.broadcast_minutes; tr("Off") => 0, tr("5 min") => 5, tr("10 min") => 10, tr("15 min") => 15, tr("30 min") => 30),
+            );
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             l.section(tr("From other programs"));
@@ -440,6 +445,19 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Calendars"));
             l.note(tr("The calendar shows the StelLive schedule first, then what is in your Windows calendar."));
             l.toggle(tr("StelLive schedule"), tr("From StelLight, a week back and a month ahead"), cfg.stella.schedule, |c| c.stella.schedule ^= true);
+            if cfg.stella.schedule {
+                let status = if st.plans_asking {
+                    tr("Refreshing…").to_string()
+                } else if st.plans_failed {
+                    tr("Could not reach StelLight").to_string()
+                } else if let Some(t) = st.plans_checked {
+                    tr("looked at {}").replace("{}", &st.clock(minutes(t)))
+                } else {
+                    tr("Not checked yet").to_string()
+                };
+                let act = if st.plans_asking { Act::None } else { Act::RefreshPlans };
+                l.button(tr("Refresh now"), &status, tr("Refresh"), act);
+            }
             l.toggle(tr("Windows calendar"), tr("Events of the accounts added to Windows. Only read, never changed"), cfg.feeds.system_calendar, |c| c.feeds.system_calendar ^= true);
         }
         Page::Privacy => {

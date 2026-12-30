@@ -58,9 +58,8 @@ pub enum Msg {
     Events(Vec<Event>),
     /// 치지직이 응답한 멤버별 방송 상태
     Lives(Vec<(String, smooth_core::stella::Live)>),
-    /// StelLight가 알려 준 멤버별 오늘 일정
-    /// 멤버별 오늘 일정, 캘린더에 놓을 앞뒤 일정
-    Plans(std::collections::BTreeMap<String, smooth_core::stella::Plan>, Vec<(String, Event)>),
+    /// StelLight가 알려 준 멤버별 오늘 일정과 캘린더에 놓을 앞뒤 일정. 요청 번호와, 실패하면 `None`
+    Plans(u64, Option<(std::collections::BTreeMap<String, smooth_core::stella::Plan>, Vec<(String, Event)>)>),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -396,7 +395,7 @@ pub fn stella(link: &Link, members: Vec<smooth_core::stella::Member>) {
 }
 
 /// 오늘 일정 확인, 한국 날짜 기준
-pub fn plans(link: &Link, members: Vec<smooth_core::stella::Member>) {
+pub fn plans(link: &Link, members: Vec<smooth_core::stella::Member>, seq: u64) {
     use smooth_core::stella::{booked, kst_day, plans, schedule_url};
     let link = link.clone();
     thread("plans", move || {
@@ -404,7 +403,10 @@ pub fn plans(link: &Link, members: Vec<smooth_core::stella::Member>) {
         let now = os::util::now();
         let today = kst_day(now);
         let url = schedule_url(kst_day(now - 7 * 86400), kst_day(now + 30 * 86400));
-        let Some(rows) = os::web::get(&url).ok().and_then(|t| booked(&t)) else { return };
+        let Some(rows) = os::web::get(&url).ok().and_then(|t| booked(&t)) else {
+            link.send(Msg::Plans(seq, None));
+            return;
+        };
         let of_today: Vec<_> = rows.iter().filter(|b| b.day == today).map(|b| (b.name.clone(), b.plan.clone())).collect();
         let events = rows
             .iter()
@@ -423,7 +425,7 @@ pub fn plans(link: &Link, members: Vec<smooth_core::stella::Member>) {
                 Some((m.id.clone(), e))
             })
             .collect();
-        link.send(Msg::Plans(plans(&members, &of_today), events));
+        link.send(Msg::Plans(seq, Some((plans(&members, &of_today), events))));
     });
 }
 
