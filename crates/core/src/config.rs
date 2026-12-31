@@ -356,6 +356,8 @@ pub struct Alerts {
     pub in_pill: bool,
     pub codes: bool,
     pub seconds: u32,
+    /// 즐겨찾기 멤버의 방송 시작 몇 분 전에 알릴지. 0이면 끔
+    pub broadcast_minutes: u32,
     pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
@@ -475,7 +477,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, broadcast_minutes: 10, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -577,6 +579,9 @@ impl Config {
         self.ai.sources.clear();
         self.alerts.agents = Agents::Off;
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        if ![0, 5, 10, 15, 30].contains(&self.alerts.broadcast_minutes) {
+            self.alerts.broadcast_minutes = 10;
+        }
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
     pub fn load(path: &Path) -> Config {

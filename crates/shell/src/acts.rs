@@ -259,6 +259,17 @@ impl App {
                 (self.st.agenda_scroll, self.st.agenda_to) = (0.0, 0.0);
                 self.dirty |= topic::VIEW;
             }
+            // 검색 결과나 알림에서 홈으로: 시작 메뉴를 닫고 그날을 고른 채 홈을 엶
+            Act::OpenDay(d) => {
+                self.st.home_at = if at.slot == Slot::Bar(smooth_core::config::Island::Status) { smooth_core::config::Island::Status } else { smooth_core::config::Island::Pill };
+                self.close(false);
+                self.open(What::Home, Some(at.monitor), None);
+                // `prepare(What::Home)`가 오늘로 맞추므로 그 뒤에 고름
+                self.st.day = d;
+                (self.st.agenda_scroll, self.st.agenda_to) = (0.0, 0.0);
+                self.dirty |= topic::VIEW | topic::AGENDA;
+            }
+            Act::RefreshPlans => self.ask_plans(),
             Act::Month => {
                 self.st.month ^= true;
                 self.dirty |= topic::VIEW;

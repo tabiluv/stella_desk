@@ -535,6 +535,17 @@ StelLive schedule = 스텔라이브 일정
 From StelLight, a week back and a month ahead = StelLight에서 일주일 전부터 한 달 뒤까지의 일정을 가져옵니다.
 Windows calendar = Windows 캘린더
 Events of the accounts added to Windows. Only read, never changed = Windows에 추가한 계정의 일정을 표시합니다. 읽기만 하고 바꾸지 않습니다.
+Refresh now = 지금 새로 고침
+Not checked yet = 아직 확인하지 않음
+Could not reach StelLight = StelLight에 연결하지 못했습니다
+Broadcast reminder = 방송 리마인더
+Starred members get a reminder before their broadcast = 즐겨찾기한 멤버는 방송 시작 전에 알림을 받습니다
+5 min = 5분 전
+10 min = 10분 전
+15 min = 15분 전
+30 min = 30분 전
+in {} min = {}분 후
+Starred members get broadcast reminders = 즐겨찾기한 멤버는 방송 리마인더를 받습니다
 GitHub is asked for new versions, unless you switch that off. Weather comes from Open-Meteo only if you choose a town. Your Windows calendar is read on this PC and sent nowhere. Web searches open in your browser. = 업데이트 확인을 끄지 않으면 GitHub에서 새 버전을 확인합니다. 날씨는 도시를 선택한 경우에만 Open-Meteo에서 가져옵니다. Windows 캘린더는 이 PC에서만 읽으며 어디에도 전송하지 않습니다. 웹 검색은 브라우저에서 열립니다.
 
 # ── 설정 창: 개인 정보 탭 ──

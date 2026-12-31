@@ -379,6 +379,11 @@ impl<'a, 'p> Ui<'a, 'p> {
                 Some(b) => self.p.image_fit(&b, r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
             },
+            // 스텔라이브 멤버 얼굴
+            IconRef::Member(id) => match self.st.cfg.stella.member(id) {
+                Some(m) => crate::views::bar::face(self, &m, r),
+                None => letter(self.p, &self.c, id, r),
+            },
         }
     }
     /// Who a notification is from: their picture with the app in the corner, or just the app.
