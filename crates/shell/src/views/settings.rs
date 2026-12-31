@@ -233,6 +233,9 @@ fn rows(l: &mut List, p: Page) {
             if cfg.stella.live {
                 l.select(tr("Shown first in the pill"), tr("Otherwise whoever has the most viewers"), &named(&cfg.stella.first, tr("Most viewers")), widest, Menu::First);
                 l.toggle(tr("Tell when somebody goes on air"), "", cfg.stella.notify, |c| c.stella.notify ^= true);
+                l.toggle(tr("Open the broadcast in the browser"), tr("When a pinned or favourite member goes on air. Not while Do not disturb or Focus is on"), cfg.stella.open, |c| {
+                    c.stella.open ^= true
+                });
                 l.toggle(tr("Broadcast before music"), tr("The pill shows who is on air even while music plays"), cfg.stella.over_music, |c| c.stella.over_music ^= true);
             }
             l.section(tr("Schedule"));

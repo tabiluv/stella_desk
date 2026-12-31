@@ -2065,6 +2065,7 @@ impl App {
     }
     /// 방송 시작 알림, 최애 우선
     fn went_live(&mut self, ids: Vec<String>) {
+        self.open_live(&ids);
         if ids.is_empty() || !self.st.cfg.stella.notify || !self.st.cfg.alerts.in_pill || self.quiet() {
             return;
         }
@@ -2074,6 +2075,21 @@ impl App {
         self.say(&tr("{} is on air").replace("{}", m.shown(smooth_core::i18n::language_code())), &title);
         if let Some(t) = &mut self.st.toast {
             t.to = To::Live(m.id);
+        }
+    }
+    /// 고정하거나 즐겨찾기한 멤버가 방송을 켜면 기본 브라우저에서 엶. 방해 금지와 집중 중에는 열지 않음
+    fn open_live(&mut self, ids: &[String]) {
+        if !self.st.cfg.stella.open || self.quiet() {
+            return;
+        }
+        let chosen = self.st.cfg.stella.favourites();
+        let pages: Vec<String> = self.st.cfg.stella.members().into_iter().filter(|m| ids.contains(&m.id) && chosen.contains(&m.id)).map(|m| m.page(true)).collect();
+        if !pages.is_empty() {
+            util::thread("open", move || {
+                for p in pages {
+                    util::open(&p);
+                }
+            });
         }
     }
     /// A message of our own.

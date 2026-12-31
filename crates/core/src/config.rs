@@ -158,6 +158,8 @@ pub struct Stella {
     pub live: bool,
     /// 방송 시작 알림
     pub notify: bool,
+    /// 고정하거나 즐겨찾기한 멤버가 방송을 켜면 기본 브라우저에서 엶
+    pub open: bool,
     /// 음악보다 방송 우선
     pub over_music: bool,
     /// 로고에서 강조색 추출
@@ -172,7 +174,7 @@ pub struct Stella {
 }
 impl Default for Stella {
     fn default() -> Self {
-        Self { first: String::new(), favourites: vec![], logo: String::new(), live: true, notify: true, over_music: true, accent: true, schedule: true, hidden: vec![], members: vec![] }
+        Self { first: String::new(), favourites: vec![], logo: String::new(), live: true, notify: true, open: false, over_music: true, accent: true, schedule: true, hidden: vec![], members: vec![] }
     }
 }
 impl Stella {
