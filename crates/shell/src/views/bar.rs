@@ -469,6 +469,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+            // 오른쪽 위의 알림 숫자
+            let count = if st.cfg.bar.badges { st.badge(&t.id) } else { 0 };
+            if count > 0 {
+                let w = 15.0 + 6.0 * (crate::ui::count_text(count).len() as f32 - 1.0);
+                ui.out.sprites.push(Sprite { key: format!("count:{}", t.id), r: rect(icon.right() - w + 5.0, icon.y - 4.0, w, 15.0), draw: Drawn::Count(count), magnify: false });
+            }
             if !t.windows.is_empty() {
                 let w = if on {
                     16.0

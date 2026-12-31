@@ -213,6 +213,20 @@ pub fn activate(h: isize) {
     }
     front(h);
 }
+/// 창을 포커스 없이 맨 위로 올림. 다른 프로그램의 창은 그냥 올리면 무시되기도 해서 '항상 위'를 잠깐 켰다 끔
+pub fn lift(h: isize) {
+    unsafe {
+        let w = hwnd(h);
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(w, GWL_EXSTYLE) as u32);
+        // 접어 둔 창은 그대로 두고, 원래 '항상 위'인 창은 건드리지 않음
+        if IsIconic(w).as_bool() || ex.contains(WS_EX_TOPMOST) {
+            return;
+        }
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        let _ = SetWindowPos(w, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+        let _ = SetWindowPos(w, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+    }
+}
 /// Give it the keyboard, whatever state it is in.
 pub fn front(h: isize) {
     // Bring its open dialog, if there is one.

@@ -144,6 +144,8 @@ pub enum Drawn {
     Glyph(char, Color),
     /// The mark of Start.
     Mark,
+    /// 아이콘 귀퉁이의 알림 숫자
+    Count(u32),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -153,6 +155,7 @@ impl PartialEq for Drawn {
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Glyph(a, x), Drawn::Glyph(b, y)) => a == b && x == y,
             (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Count(a), Drawn::Count(b)) => a == b,
             _ => false,
         }
     }
@@ -409,12 +412,25 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
+/// 알림 숫자에 적는 글. 두 자리를 넘으면 줄임
+pub fn count_text(n: u32) -> String {
+    if n > 99 {
+        "99+".into()
+    } else {
+        n.to_string()
+    }
+}
+
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Glyph(gl, col) => p.icon(*gl, r, (r.h * 0.44).min(17.0), *col),
+        Drawn::Count(n) => {
+            p.fill(r, r.h / 2.0, c.warn);
+            p.text(&count_text(*n), r, Ui::style(r.h * 0.68, 700, Color::WHITE, Align::Center));
+        }
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

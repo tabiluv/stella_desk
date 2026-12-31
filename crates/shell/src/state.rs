@@ -752,6 +752,10 @@ impl State {
         v.sort_by(|a, b| a.0.cmp(&b.0).then(rank(&a.2).cmp(&rank(&b.2))).then(a.2.cmp(&b.2)));
         v
     }
+    /// 앱이 보내 둔 알림의 수. 끈 앱은 세지 않음
+    pub fn badge(&self, id: &str) -> u32 {
+        self.notes.iter().filter(|n| !n.aumid.is_empty() && !self.cfg.alerts.muted.contains(&n.aumid) && self.sender(n) == id).count() as u32
+    }
     pub fn unread(&self) -> usize {
         self.notes.len()
     }

@@ -481,6 +481,10 @@ impl App {
             None => {
                 self.step_aside();
                 self.poke(id, Poke::Hop(STEP));
+                // 앱의 다른 창도 순서를 지킨 채 함께 올림. 뒤에 있던 것부터
+                for h in w.iter().skip(1).rev() {
+                    wins::lift(*h);
+                }
                 wins::activate(first);
             }
         }

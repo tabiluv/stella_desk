@@ -282,6 +282,8 @@ pub struct Bar {
     pub icon_size: f32,
     pub magnify: bool,
     pub middle_click_closes: bool,
+    /// 앱 아이콘에 알림 숫자를 보일지
+    pub badges: bool,
     pub labels: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
@@ -447,6 +449,7 @@ impl Default for Bar {
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
+            badges: true,
             labels: true,
             disk: DiskShows::Free,
             pins: None,
